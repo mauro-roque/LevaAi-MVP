@@ -9,7 +9,7 @@ const host = process.env.HOST || "0.0.0.0",
   port = Number(process.env.PORT || 3000);
 server.listen(port, host, () =>
   console.log(
-    `LevaAí: http://${host}:${port} | ${config.demo ? "DEMONSTRAÇÃO — Pix simulado" : "Integrações reais"}`,
+    `RotaCerta: http://${host}:${port} | ${config.demo ? "DEMONSTRAÇÃO — Pix simulado" : "Integrações reais"}`,
   ),
 );
 for (const signal of ["SIGINT", "SIGTERM"])

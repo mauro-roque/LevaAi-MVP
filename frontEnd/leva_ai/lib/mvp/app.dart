@@ -71,7 +71,7 @@ class _LevaAiMvpState extends State<LevaAiMvp> {
   @override
   /// Decide entre estado de carregamento, onboarding e conteúdo principal.
   Widget build(BuildContext context) => MaterialApp(
-    title: 'LevaAí • Fretes e mudanças',
+    title: 'RotaCerta • Fretes e mudanças',
     debugShowCheckedModeBanner: false,
     theme: appTheme(),
     home:
@@ -101,7 +101,7 @@ class _LevaAiMvpState extends State<LevaAiMvp> {
                           Text(
                             serviceStarting
                                 ? 'Estamos preparando sua conexão segura.'
-                                : 'Não foi possível conectar ao LevaAí.',
+                                : 'Não foi possível conectar ao RotaCerta.',
                             textAlign: TextAlign.center,
                             style: Theme.of(context).textTheme.titleLarge,
                           ),
@@ -271,7 +271,7 @@ class _LevaAiMvpState extends State<LevaAiMvp> {
               ),
               const SizedBox(height: 24),
               const Text(
-                'LevaAí  /  Projeto acadêmico',
+                'RotaCerta  /  Projeto acadêmico',
                 style: TextStyle(fontSize: 10, color: muted),
               ),
             ],
@@ -565,7 +565,7 @@ class _AuthPageState extends State<AuthPage> {
     }
   }
 
-  /// Troca o token temporário do botão oficial por uma sessão do LevaAí.
+  /// Troca o token temporário do botão oficial por uma sessão do RotaCerta.
   Future<void> signInWithGoogle(String credential, String selectedRole) async {
     if (loading) return;
     setState(() {
@@ -697,7 +697,7 @@ class _AuthPageState extends State<AuthPage> {
                                   ? 'Modo de demonstração: use o código ${widget.demoVerificationCode}.'
                                   : 'Enviamos um código para ${email.text.trim()}.'
                               : register
-                              ? 'Crie sua conta e escolha como quer usar o LevaAí.'
+                              ? 'Crie sua conta e escolha como quer usar o RotaCerta.'
                               : 'Entre para continuar. Sua busca está salva.',
                           style: const TextStyle(color: muted),
                         ),

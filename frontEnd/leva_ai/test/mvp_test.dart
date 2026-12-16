@@ -97,6 +97,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Ainda não tem conta? Cadastre-se'));
     await tester.tap(find.text('Ainda não tem conta? Cadastre-se'));
     await tester.pumpAndSettle();
     await tester.enterText(
@@ -115,6 +116,7 @@ void main() {
       find.widgetWithText(TextFormField, 'Senha'),
       'SenhaForte123',
     );
+    await tester.ensureVisible(find.text('Criar minha conta'));
     await tester.tap(find.text('Criar minha conta'));
     await tester.pumpAndSettle();
     expect(registrationRequested, isTrue);

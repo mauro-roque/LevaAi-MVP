@@ -424,8 +424,8 @@ export function createApi(db, config) {
     try {
       await sendEmail(config, {
         to: [provider.email],
-        subject: "Nova solicitação para você no LevaAí",
-        text: `Olá, ${provider.nome}. Você recebeu uma nova solicitação de ${input.type} para ${input.date}. Valor estimado: ${total}. Entre no LevaAí para aceitar ou recusar a proposta. Protocolo: ${requestId}.`,
+        subject: "Nova solicitação para você no RotaCerta",
+        text: `Olá, ${provider.nome}. Você recebeu uma nova solicitação de ${input.type} para ${input.date}. Valor estimado: ${total}. Entre no RotaCerta para aceitar ou recusar a proposta. Protocolo: ${requestId}.`,
       });
     } catch (error) {
       // A proposta é persistida mesmo se o provedor de e-mail estiver indisponível.
@@ -520,7 +520,7 @@ export function createApi(db, config) {
         if (!config.demoVerificationCode)
           await sendEmail(config, {
             to: [email],
-            subject: "Confirme seu cadastro no LevaAí",
+            subject: "Confirme seu cadastro no RotaCerta",
             text: `Olá, ${name}. Use este código para confirmar seu cadastro: ${token}. Ele expira em 24 horas.`,
           });
         return {
@@ -668,7 +668,7 @@ export function createApi(db, config) {
             body: JSON.stringify({
               from: config.mailFrom,
               to: [email],
-              subject: "Recuperar acesso ao LevaAí",
+              subject: "Recuperar acesso ao RotaCerta",
               text: `Use este código no aplicativo em até 30 minutos:\n\n${token}\n\nSe não solicitou, ignore esta mensagem.`,
             }),
           });

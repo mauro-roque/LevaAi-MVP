@@ -152,7 +152,7 @@ class Panel extends StatelessWidget {
   );
 }
 
-/// Assinatura visual do LevaAí, reutilizada em cabeçalhos e telas de acesso.
+/// Assinatura visual do RotaCerta, reutilizada em cabeçalhos e telas de acesso.
 class Brand extends StatelessWidget {
   final bool light;
 
@@ -176,13 +176,17 @@ class Brand extends StatelessWidget {
         ),
       ),
       const SizedBox(width: 10),
-      Text(
-        'LevaAí',
-        style: TextStyle(
-          fontSize: 26,
-          fontWeight: FontWeight.w800,
-          letterSpacing: -1,
-          color: light ? Colors.white : ink,
+      Flexible(
+        child: Text(
+          'RotaCerta',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            fontSize: 26,
+            fontWeight: FontWeight.w800,
+            letterSpacing: -1,
+            color: light ? Colors.white : ink,
+          ),
         ),
       ),
     ],

@@ -17,7 +17,7 @@ import {
 import { createMaps, demoPlaces, distance } from "./maps.mjs";
 import { createPayments } from "./payments.mjs";
 
-/** Regras de negócio e rotas HTTP compartilhadas pelo Worker do LevaAí. */
+/** Regras de negócio e rotas HTTP compartilhadas pelo Worker do RotaCerta. */
 const activeStatuses = [
   "aguardando_prestador",
   "pagamento_pendente",

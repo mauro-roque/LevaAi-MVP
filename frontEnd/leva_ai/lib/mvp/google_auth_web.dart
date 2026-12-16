@@ -67,7 +67,7 @@ class _GoogleOfficialButtonState extends State<GoogleOfficialButton> {
     child: Opacity(
       opacity: widget.enabled ? 1 : .55,
       // Mantém somente o espaço físico necessário ao componente oficial.
-      // Não há estilo visual aplicado pelo LevaAí.
+      // Não há estilo visual aplicado pelo RotaCerta.
       child: Align(
         alignment: Alignment.center,
         child: SizedBox(
