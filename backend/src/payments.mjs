@@ -49,7 +49,7 @@ export function createPayments(config) {
         headers: { "X-Idempotency-Key": booking.id },
         body: JSON.stringify({
           transaction_amount: booking.data.totalCents / 100,
-          description: "Frete LevaAí",
+          description: "Frete RotaCerta",
           payment_method_id: "pix",
           external_reference: booking.id,
           payer: { email: user.email },

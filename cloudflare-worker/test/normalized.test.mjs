@@ -20,11 +20,29 @@ test("modelo original: busca visitante, autorização, reserva, Pix, estados e a
     new URL("../../supabase/migrations/202609200002_mvp.sql", import.meta.url),
     "utf8",
   );
+  const emailVerification = await readFile(
+    new URL(
+      "../../supabase/migrations/202610160003_email_verification.sql",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+  const googleAuth = await readFile(
+    new URL(
+      "../../supabase/migrations/202610250004_google_auth.sql",
+      import.meta.url,
+    ),
+    "utf8",
+  );
   await pg.exec(base);
   await pg.exec(migration);
+  await pg.exec(emailVerification);
+  await pg.exec(googleAuth);
   // Reaplicação deve preservar o banco.
   await pg.exec(base);
   await pg.exec(migration);
+  await pg.exec(emailVerification);
+  await pg.exec(googleAuth);
   const db = { query: async (s, p = []) => (await pg.query(s, p)).rows };
   await pg.exec("BEGIN");
   await seed(db);
@@ -226,6 +244,169 @@ test("modelo original: busca visitante, autorização, reserva, Pix, estados e a
       },
     });
     assert.equal(newUser.user.role, "cliente");
+    await assert.rejects(
+      () =>
+        call("/auth/register", {
+          method: "POST",
+          body: {
+            name: "Senha Fraca",
+            email: "fraca@example.com",
+            password: "12345678",
+            phone: "11955550002",
+            role: "cliente",
+          },
+        }),
+      (error) => error.status === 400,
+    );
+    let emailBody = "";
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = async (_url, options) => {
+      emailBody = JSON.parse(options.body).text;
+      return new Response(JSON.stringify({ id: "email-test" }), {
+        status: 200,
+      });
+    };
+    const secureApi = createApi(db, {
+      ...cfg,
+      emailVerificationRequired: true,
+      resendToken: "test",
+      mailFrom: "noreply@example.com",
+    });
+    const secureCall = async (path, body, token) => {
+      await pg.exec("BEGIN");
+      try {
+        const result = await secureApi.handle({
+          method: "POST",
+          path: "/api" + path,
+          url: new URL("https://test/api" + path),
+          body,
+          authorization: token ? `Bearer ${token}` : undefined,
+        });
+        await pg.exec("COMMIT");
+        return result;
+      } catch (error) {
+        await pg.exec("ROLLBACK");
+        throw error;
+      }
+    };
+    const pending = await secureCall("/auth/register", {
+      name: "Conta Confirmada",
+      email: "confirmar@example.com",
+      password: "SenhaForte123",
+      phone: "11955550001",
+      role: "cliente",
+    });
+    assert.equal(pending.pendingVerification, true);
+    const code = emailBody.match(/\b(\d{6})\b/)?.[1];
+    assert.ok(code);
+    const resent = await secureCall("/auth/register", {
+      name: "Conta Confirmada",
+      email: "confirmar@example.com",
+      password: "SenhaForte123",
+      phone: "11955550001",
+      role: "cliente",
+    });
+    assert.equal(resent.pendingVerification, true);
+    const resentCode = emailBody.match(/\b(\d{6})\b/)?.[1];
+    assert.ok(resentCode);
+    assert.notEqual(resentCode, code);
+    await secureCall("/auth/verify-email", {
+      code: resentCode,
+      email: "confirmar@example.com",
+    });
+    const verified = await secureCall("/auth/login", {
+      email: "confirmar@example.com",
+      password: "SenhaForte123",
+    });
+    assert.equal(verified.user.email, "confirmar@example.com");
+    const demoApi = createApi(db, {
+      ...cfg,
+      emailVerificationRequired: true,
+      demoVerificationCode: "abc",
+    });
+    const demoCall = async (path, body) => {
+      await pg.exec("BEGIN");
+      try {
+        const result = await demoApi.handle({
+          method: "POST",
+          path: "/api" + path,
+          url: new URL("https://test/api" + path),
+          body,
+        });
+        await pg.exec("COMMIT");
+        return result;
+      } catch (error) {
+        await pg.exec("ROLLBACK");
+        throw error;
+      }
+    };
+    const demoPending = await demoCall("/auth/register", {
+      name: "Conta Demonstração",
+      email: "demonstracao@example.com",
+      password: "SenhaForte123",
+      phone: "11955550003",
+      role: "cliente",
+    });
+    assert.equal(demoPending.pendingVerification, true);
+    await demoCall("/auth/verify-email", {
+      code: "abc",
+      email: "demonstracao@example.com",
+    });
+    emailBody = "";
+    const secureQuotes = await secureCall("/quotes", input, verified.token);
+    const notifiedBooking = await secureCall(
+      "/bookings",
+      { quoteId: secureQuotes.quotes[0].id },
+      verified.token,
+    );
+    assert.equal(notifiedBooking.status, "aguardando_prestador");
+    assert.match(emailBody, /nova solicita..o/i);
+    globalThis.fetch = originalFetch;
+    globalThis.fetch = async (url) => {
+      assert.match(String(url), /oauth2\.googleapis\.com\/tokeninfo/);
+      return new Response(
+        JSON.stringify({
+          aud: "google-client-id",
+          iss: "https://accounts.google.com",
+          sub: "google-subject-12345",
+          email: "google.user@example.com",
+          email_verified: "true",
+          name: "Usuário Google",
+        }),
+        { status: 200 },
+      );
+    };
+    const googleApi = createApi(db, {
+      ...cfg,
+      googleClientId: "google-client-id",
+    });
+    const googleCall = async (role) => {
+      await pg.exec("BEGIN");
+      try {
+        const result = await googleApi.handle({
+          method: "POST",
+          path: "/api/auth/google",
+          url: new URL("https://test/api/auth/google"),
+          body: { credential: "valid-google-id-token", role },
+        });
+        await pg.exec("COMMIT");
+        return result;
+      } catch (error) {
+        await pg.exec("ROLLBACK");
+        throw error;
+      }
+    };
+    const googleAccount = await googleCall("prestador");
+    assert.equal(googleAccount.user.email, "google.user@example.com");
+    assert.equal(googleAccount.user.role, "prestador");
+    assert.equal(
+      (await pg.query("SELECT count(*)::int AS total FROM public.prestadores WHERE usuario_id=$1", [googleAccount.user.id])).rows[0].total,
+      1,
+    );
+    // O papel original é preservado quando a mesma conta Google volta a entrar.
+    assert.equal((await googleCall("cliente")).user.id, googleAccount.user.id);
+    assert.equal((await googleCall("cliente")).user.role, "prestador");
+    globalThis.fetch = originalFetch;
     await assert.rejects(
       () =>
         call("/vehicles", {

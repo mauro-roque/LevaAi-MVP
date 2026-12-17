@@ -17,7 +17,7 @@ import {
 import { createMaps, demoPlaces, distance } from "./maps.mjs";
 import { createPayments } from "./payments.mjs";
 
-/** Regras de negócio e rotas HTTP compartilhadas pelo Worker do LevaAí. */
+/** Regras de negócio e rotas HTTP compartilhadas pelo Worker do RotaCerta. */
 const activeStatuses = [
   "aguardando_prestador",
   "pagamento_pendente",
@@ -39,9 +39,19 @@ const decoded = (row) =>
 /** Lê as variáveis do Worker e devolve a configuração validada da API. */
 export function configuration(env) {
   const demo = env.DEMO_MODE !== "false";
+  const demoVerificationCode = env.DEMO_VERIFICATION_CODE || null;
   ensure(
     typeof env.JWT_SECRET === "string" && env.JWT_SECRET.length >= 32,
     "JWT_SECRET precisa ter pelo menos 32 caracteres.",
+    500,
+  );
+  const emailVerificationRequired = env.EMAIL_VERIFICATION_REQUIRED === "true";
+  ensure(
+    !emailVerificationRequired ||
+      demoVerificationCode ||
+      (typeof env.RESEND_API_KEY === "string" &&
+        typeof env.MAIL_FROM === "string"),
+    "A confirmação de e-mail exige RESEND_API_KEY e MAIL_FROM configurados.",
     500,
   );
   return {
@@ -53,6 +63,16 @@ export function configuration(env) {
     mpToken: env.MERCADO_PAGO_ACCESS_TOKEN,
     resendToken: env.RESEND_API_KEY,
     mailFrom: env.MAIL_FROM,
+    appOrigin: env.APP_ORIGIN,
+    emailVerificationRequired,
+    demoVerificationCode,
+    // O identificador OAuth é público e precisa chegar ao navegador para
+    // iniciar o seletor de conta do Google. A chave secreta nunca é usada.
+    googleClientId: env.GOOGLE_CLIENT_ID || null,
+    allowedOrigins: String(env.ALLOWED_ORIGINS || "")
+      .split(",")
+      .map((origin) => origin.trim())
+      .filter(Boolean),
   };
 }
 

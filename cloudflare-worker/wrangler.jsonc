@@ -1,17 +1,22 @@
 {
   "$schema": "./node_modules/wrangler/config-schema.json",
-  "name": "leva-ai-mvp",
+  "name": "leva-ai-platform",
   "main": "src/index.mjs",
   "compatibility_date": "2026-09-15",
   "compatibility_flags": ["nodejs_compat"],
   "vars": {
-    "DEMO_MODE": "true",
-    "MAPS_USER_AGENT": "LevaAi-AcademicMVP/0.1"
+    "DEMO_MODE": "false",
+    "DEMO_VERIFICATION_CODE": "abc",
+    "EMAIL_VERIFICATION_REQUIRED": "true",
+    "GOOGLE_CLIENT_ID": "797443734570-clr40j3are8aidg8mtuc1d3563sug5m6.apps.googleusercontent.com",
+    "MAIL_FROM": "onboarding@resend.dev",
+    "ALLOWED_ORIGINS": "https://leva-ai-platform.mauroroqueestudos.workers.dev",
+    "MAPS_USER_AGENT": "LevaAi/1.0"
   },
   "hyperdrive": [
     {
       "binding": "HYPERDRIVE",
-      "id": "fbc23a2b3526475e8b1855a8dc8b97c8"
+      "id": "f81a2c22f48c47d9a23cd287dde8a07c"
     }
   ],
   "observability": {

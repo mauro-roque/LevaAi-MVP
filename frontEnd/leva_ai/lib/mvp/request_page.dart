@@ -29,8 +29,9 @@ class _RequestPageState extends State<RequestPage> {
       weight = TextEditingController(text: '100'),
       volume = TextEditingController(text: '2');
   DateTime date = DateTime.now().add(const Duration(days: 1));
-  Json? origin, destination, result;
-  bool demoRoute = false, loading = false;
+  Json? origin, destination, originCity, destinationCity, result, routePreview;
+  bool loading = false, routeLoading = false;
+  bool usePostalCodes = false;
   String type = 'frete';
   String sortBy = 'Menor preço';
   int helpers = 0;
@@ -49,7 +50,6 @@ class _RequestPageState extends State<RequestPage> {
       helpers = d['helpers'];
       type = d['type'];
       date = DateTime.parse(d['date']);
-      demoRoute = d['demoRoute'] == true;
     }
   }
 
@@ -63,7 +63,6 @@ class _RequestPageState extends State<RequestPage> {
     'weightKg': double.tryParse(weight.text.replaceAll(',', '.')) ?? 0,
     'volumeM3': double.tryParse(volume.text.replaceAll(',', '.')) ?? 0,
     'helpers': helpers,
-    'demoRoute': demoRoute,
   };
   @override
   /// Libera os controladores vinculados ao formulário de solicitação.
@@ -76,21 +75,77 @@ class _RequestPageState extends State<RequestPage> {
 
   /// Descarta resultados quando um campo que afeta preço ou compatibilidade muda.
   void invalidate() {
-    if (result != null) setState(() => result = null);
+    if (result != null || routePreview != null) {
+      setState(() {
+        result = null;
+        routePreview = null;
+      });
+    }
   }
 
-  /// Preenche uma rota conhecida para a demonstração do projeto.
-  void useExample() {
-    final places = widget.config['demoPlaces'] as List;
+  /// Calcula distância e duração reais para os dois endereços selecionados.
+  Future<void> calculateRoute() async {
+    if (origin == null || destination == null || routeLoading) return;
     setState(() {
-      origin = Map<String, dynamic>.from(places[0]);
-      destination = Map<String, dynamic>.from(places[1]);
-      demoRoute = true;
-      items.text = '1 sofá de dois lugares e 4 caixas';
-      weight.text = '100';
-      volume.text = '2';
-      helpers = 1;
+      routeLoading = true;
+      error = null;
+    });
+    try {
+      final route = await widget.api.call(
+        '/maps/route',
+        method: 'POST',
+        body: {'origin': origin, 'destination': destination},
+      );
+      if (mounted) setState(() => routePreview = route);
+    } catch (e) {
+      if (mounted) setState(() => error = '$e');
+    } finally {
+      if (mounted) setState(() => routeLoading = false);
+    }
+  }
+
+  /// Atualiza um endereço e calcula a rota assim que origem e destino existem.
+  void updateAddress(bool isOrigin, Json? value) {
+    setState(() {
+      if (isOrigin) {
+        origin = value;
+      } else {
+        destination = value;
+      }
       result = null;
+      routePreview = null;
+    });
+    if (value != null && origin != null && destination != null) {
+      calculateRoute();
+    }
+  }
+
+  /// Define a cidade de busca e invalida o endereço anterior daquele trajeto.
+  void updateCity(bool isOrigin, Json? value) {
+    setState(() {
+      if (isOrigin) {
+        originCity = value;
+        origin = null;
+      } else {
+        destinationCity = value;
+        destination = null;
+      }
+      result = null;
+      routePreview = null;
+      error = null;
+    });
+  }
+
+  /// Alterna a busca por CEP e descarta o trajeto anterior para evitar mistura de modos.
+  void updatePostalMode(bool enabled) {
+    setState(() {
+      usePostalCodes = enabled;
+      origin = null;
+      destination = null;
+      originCity = null;
+      destinationCity = null;
+      result = null;
+      routePreview = null;
       error = null;
     });
   }
@@ -122,10 +177,14 @@ class _RequestPageState extends State<RequestPage> {
           'weightKg': double.parse(weight.text.replaceAll(',', '.')),
           'volumeM3': double.parse(volume.text.replaceAll(',', '.')),
           'helpers': helpers,
-          'demoRoute': demoRoute,
         },
       );
-      if (mounted) setState(() => result = data);
+      if (mounted) {
+        setState(() {
+          result = data;
+          routePreview = data['route'];
+        });
+      }
     } catch (e) {
       if (mounted) setState(() => error = '$e');
     } finally {
@@ -388,7 +447,6 @@ class _RequestPageState extends State<RequestPage> {
             destination = picked;
           }
           result = null;
-          demoRoute = false;
         });
       }
     } catch (e) {
@@ -435,54 +493,137 @@ class _RequestPageState extends State<RequestPage> {
                     ),
                   ],
                 ),
-              AddressField(
-                api: widget.api,
-                label: 'Endereço de origem',
-                value: origin,
-                onChanged:
-                    (v) => setState(() {
-                      origin = v;
-                      result = null;
-                      if (v == null) demoRoute = false;
-                    }),
+              Wrap(
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 10,
+                runSpacing: 6,
+                children: [
+                  FilterChip(
+                    avatar: const Icon(Icons.pin_drop_outlined, size: 18),
+                    label: const Text('Usar CEP'),
+                    selected: usePostalCodes,
+                    onSelected: updatePostalMode,
+                  ),
+                  const Text(
+                    'Calcula a rota após confirmar os dois endereços.',
+                    style: TextStyle(fontSize: 12, color: muted),
+                  ),
+                ],
               ),
-              const SizedBox(height: 16),
-              AddressField(
-                api: widget.api,
-                label: 'Endereço de destino',
-                value: destination,
-                onChanged:
-                    (v) => setState(() {
-                      destination = v;
-                      result = null;
-                      if (v == null) demoRoute = false;
-                    }),
-              ),
-              if (widget.config['demo'] == true) ...[
+              const SizedBox(height: 14),
+              if (usePostalCodes) ...[
+                PostalCodeField(
+                  api: widget.api,
+                  label: 'CEP de origem',
+                  value: origin,
+                  onChanged: (v) => updateAddress(true, v),
+                ),
+                const SizedBox(height: 16),
+                PostalCodeField(
+                  api: widget.api,
+                  label: 'CEP de destino',
+                  value: destination,
+                  onChanged: (v) => updateAddress(false, v),
+                ),
+              ] else ...[
+                Text(
+                  'Cidades do trajeto',
+                  style: Theme.of(
+                    context,
+                  ).textTheme.labelLarge?.copyWith(color: muted),
+                ),
                 const SizedBox(height: 8),
-                TextButton.icon(
-                  onPressed: useExample,
-                  icon: const Icon(Icons.science_outlined, size: 17),
-                  label: const Text('Preencher um frete de exemplo'),
+                LayoutBuilder(
+                  builder: (context, constraints) {
+                    final wide = constraints.maxWidth >= 620;
+                    final originPicker = CityPicker(
+                      api: widget.api,
+                      label: 'Cidade de origem',
+                      value: originCity,
+                      onChanged: (v) => updateCity(true, v),
+                    );
+                    final destinationPicker = CityPicker(
+                      api: widget.api,
+                      label: 'Cidade de destino',
+                      value: destinationCity,
+                      onChanged: (v) => updateCity(false, v),
+                    );
+                    if (wide) {
+                      return Row(
+                        children: [
+                          Expanded(child: originPicker),
+                          const SizedBox(width: 12),
+                          Expanded(child: destinationPicker),
+                        ],
+                      );
+                    }
+                    return Column(
+                      children: [
+                        SizedBox(width: double.infinity, child: originPicker),
+                        const SizedBox(height: 10),
+                        SizedBox(
+                          width: double.infinity,
+                          child: destinationPicker,
+                        ),
+                      ],
+                    );
+                  },
+                ),
+                const SizedBox(height: 14),
+                AddressField(
+                  api: widget.api,
+                  label: 'Endereço de origem',
+                  value: origin,
+                  cityLabel: originCity?['label'],
+                  enabled: originCity != null,
+                  onChanged: (v) => updateAddress(true, v),
+                ),
+                const SizedBox(height: 16),
+                AddressField(
+                  api: widget.api,
+                  label: 'Endereço de destino',
+                  value: destination,
+                  cityLabel: destinationCity?['label'],
+                  enabled: destinationCity != null,
+                  onChanged: (v) => updateAddress(false, v),
                 ),
               ],
-              if (demoRoute)
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text(
-                    'Usar rota simulada',
-                    style: TextStyle(fontSize: 13),
+              if (routeLoading)
+                const Padding(
+                  padding: EdgeInsets.only(top: 16),
+                  child: LinearProgressIndicator(),
+                ),
+              if (routePreview != null)
+                Container(
+                  width: double.infinity,
+                  margin: const EdgeInsets.only(top: 16),
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFEFF5FF),
+                    borderRadius: BorderRadius.circular(14),
                   ),
-                  subtitle: const Text(
-                    'Desative para consultar o trajeto real.',
-                    style: TextStyle(fontSize: 11),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.route_outlined, color: blue),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Text(
+                          '${decimal(routePreview!['distanceKm'])} km • aproximadamente ${durationLabel(routePreview!['durationMinutes'])}',
+                          style: const TextStyle(fontWeight: FontWeight.w700),
+                        ),
+                      ),
+                    ],
                   ),
-                  value: demoRoute,
-                  onChanged:
-                      (v) => setState(() {
-                        demoRoute = v;
-                        result = null;
-                      }),
+                ),
+              if (routePreview != null &&
+                  (origin?['precision'] == 'city' ||
+                      destination?['precision'] == 'city'))
+                const Padding(
+                  padding: EdgeInsets.only(top: 8),
+                  child: Text(
+                    'Distância aproximada: um dos CEPs foi calculado pelo centro da cidade.',
+                    style: TextStyle(fontSize: 12, color: Color(0xFF9A5B00)),
+                  ),
                 ),
               const SizedBox(height: 18),
               const Divider(),
@@ -688,7 +829,7 @@ class _RequestPageState extends State<RequestPage> {
             RouteMap(route: result!['route']),
             const SizedBox(height: 16),
             Text(
-              '${decimal(result!['route']['distanceKm'])} km • aproximadamente ${result!['route']['durationMinutes']} min',
+              '${decimal(result!['route']['distanceKm'])} km • aproximadamente ${durationLabel(result!['route']['durationMinutes'])}',
               style: const TextStyle(fontWeight: FontWeight.w600),
             ),
             const SizedBox(height: 10),
@@ -940,7 +1081,7 @@ class _RequestPageState extends State<RequestPage> {
                 '${decimal(v['capacityKg'])} kg / ${decimal(v['volumeM3'])} m³',
               ),
               Text('${decimal(d['route']['distanceKm'])} km de percurso'),
-              Text('${decimal(d['route']['durationMinutes'])} min estimados'),
+              Text('${durationLabel(d['route']['durationMinutes'])} estimados'),
             ],
           ),
           const SizedBox(height: 14),

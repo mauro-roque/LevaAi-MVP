@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'api.dart';
 import 'ui.dart';
 import 'request_page.dart';
@@ -8,6 +9,7 @@ import 'storage.dart';
 import 'onboarding.dart';
 import 'profile_page.dart';
 import 'recovery_page.dart';
+import 'google_auth.dart';
 
 /// Raiz do fluxo principal do MVP: sessão, navegação e carregamento inicial.
 class LevaAiMvp extends StatefulWidget {
@@ -69,7 +71,7 @@ class _LevaAiMvpState extends State<LevaAiMvp> {
   @override
   /// Decide entre estado de carregamento, onboarding e conteúdo principal.
   Widget build(BuildContext context) => MaterialApp(
-    title: 'LevaAí • Fretes e mudanças',
+    title: 'RotaCerta • Fretes e mudanças',
     debugShowCheckedModeBanner: false,
     theme: appTheme(),
     home:
@@ -99,7 +101,7 @@ class _LevaAiMvpState extends State<LevaAiMvp> {
                           Text(
                             serviceStarting
                                 ? 'Estamos preparando sua conexão segura.'
-                                : 'Não foi possível conectar ao LevaAí.',
+                                : 'Não foi possível conectar ao RotaCerta.',
                             textAlign: TextAlign.center,
                             style: Theme.of(context).textTheme.titleLarge,
                           ),
@@ -141,11 +143,13 @@ class _LevaAiMvpState extends State<LevaAiMvp> {
     final data = await Navigator.of(context).push<Json>(
       MaterialPageRoute(
         builder:
-            (c) => AuthPage(
-              api: api,
-              demo: config!['demo'] == true,
-              onAuthenticated: (d) => Navigator.pop(c, d),
-            ),
+            (c) =>
+                AuthPage(
+                  api: api,
+                  demoVerificationCode: config?['demoVerificationCode'],
+                  googleClientId: config?['googleClientId'],
+                  onAuthenticated: (d) => Navigator.pop(c, d),
+                ),
       ),
     );
     if (data == null || !mounted) return false;
@@ -267,7 +271,7 @@ class _LevaAiMvpState extends State<LevaAiMvp> {
               ),
               const SizedBox(height: 24),
               const Text(
-                'LevaAí  /  Projeto acadêmico',
+                'RotaCerta  /  Projeto acadêmico',
                 style: TextStyle(fontSize: 10, color: muted),
               ),
             ],
@@ -345,10 +349,6 @@ class _LevaAiMvpState extends State<LevaAiMvp> {
                   icon: const Icon(Icons.logout),
                   label: const Text('Sair da conta'),
                 ),
-                if (config!['demo'] == true)
-                  const Notice(
-                    'Para testar os dois lados do serviço, saia e entre com a conta de demonstração do outro perfil. Os pedidos ficam salvos.',
-                  ),
               ],
             ),
           ),
@@ -425,24 +425,6 @@ class _LevaAiMvpState extends State<LevaAiMvp> {
                         style: const TextStyle(fontWeight: FontWeight.w600),
                       ),
                       const Spacer(),
-                      if (config!['demo'] == true)
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 5,
-                          ),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFFFF5DA),
-                            borderRadius: BorderRadius.circular(20),
-                          ),
-                          child: const Text(
-                            'Demonstração',
-                            style: TextStyle(
-                              fontSize: 11,
-                              color: Color(0xFF856219),
-                            ),
-                          ),
-                        ),
                       const SizedBox(width: 16),
                       if (user == null)
                         TextButton(
@@ -496,15 +478,17 @@ class _LevaAiMvpState extends State<LevaAiMvp> {
 /// Tela de acesso e criação de conta, usada antes da área protegida.
 class AuthPage extends StatefulWidget {
   final Api api;
-  final bool demo;
   final ValueChanged<Json> onAuthenticated;
+  final String? demoVerificationCode;
+  final String? googleClientId;
 
   /// Recebe as dependências e a ação chamada após o login ou cadastro.
   const AuthPage({
     super.key,
     required this.api,
-    required this.demo,
     required this.onAuthenticated,
+    this.demoVerificationCode,
+    this.googleClientId,
   });
   @override
   State<AuthPage> createState() => _AuthPageState();
@@ -515,15 +499,21 @@ class _AuthPageState extends State<AuthPage> {
   final email = TextEditingController(),
       password = TextEditingController(),
       name = TextEditingController(),
-      phone = TextEditingController();
+      phone = TextEditingController(),
+      verificationCode = TextEditingController();
   final form = GlobalKey<FormState>();
-  bool register = false, loading = false, hidden = true;
+  bool register = false,
+      loading = false,
+      hidden = true,
+      pendingVerification = false;
   String role = 'cliente';
+  String? googleRole;
   String? error;
+  String? success;
   @override
   /// Libera todos os controladores de texto criados pelo formulário.
   void dispose() {
-    for (final c in [email, password, name, phone]) {
+    for (final c in [email, password, name, phone, verificationCode]) {
       c.dispose();
     }
     super.dispose();
@@ -535,20 +525,39 @@ class _AuthPageState extends State<AuthPage> {
     setState(() {
       loading = true;
       error = null;
+      success = null;
     });
     try {
       final result = await widget.api.call(
-        '/auth/${register ? 'register' : 'login'}',
+        pendingVerification
+            ? '/auth/verify-email'
+            : '/auth/${register ? 'register' : 'login'}',
         method: 'POST',
-        body: {
-          'email': email.text.trim(),
-          'password': password.text,
-          'name': name.text.trim(),
-          'phone': phone.text.trim(),
-          'role': role,
-        },
+        body:
+            pendingVerification
+                ? {
+                    'code': verificationCode.text.trim(),
+                    'email': email.text.trim(),
+                  }
+                : {
+                  'email': email.text.trim(),
+                  'password': password.text,
+                  'name': name.text.trim(),
+                  'phone': phone.text.trim(),
+                  'role': role,
+                },
       );
-      if (mounted) widget.onAuthenticated(result);
+      if (mounted && result['pendingVerification'] == true) {
+        setState(() => pendingVerification = true);
+      } else if (mounted && pendingVerification) {
+        setState(() {
+          pendingVerification = false;
+          register = false;
+          success = 'E-mail confirmado. Entre com sua conta.';
+        });
+      } else if (mounted) {
+        widget.onAuthenticated(result);
+      }
     } catch (e) {
       if (mounted) setState(() => error = e.toString());
     } finally {
@@ -556,16 +565,33 @@ class _AuthPageState extends State<AuthPage> {
     }
   }
 
-  /// Preenche e envia uma conta de demonstração para a apresentação do MVP.
-  void demo(String profile) {
+  /// Troca o token temporário do botão oficial por uma sessão do RotaCerta.
+  Future<void> signInWithGoogle(String credential, String selectedRole) async {
+    if (loading) return;
     setState(() {
-      register = false;
-      email.text = '$profile@levaai.demo';
-      password.text = 'LevaAi@123';
+      loading = true;
+      error = null;
+      success = null;
     });
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) submit();
-    });
+    try {
+      final result = await widget.api.call(
+        '/auth/google',
+        method: 'POST',
+        // O papel só é usado no primeiro acesso Google. Para uma conta já
+        // existente, o servidor preserva o perfil cadastrado originalmente.
+        body: {'credential': credential, 'role': selectedRole},
+      );
+      if (mounted) widget.onAuthenticated(result);
+    } catch (e) {
+      if (mounted) {
+        setState(
+          () => error =
+              'Não foi possível concluir o login Google. Feche bloqueadores de pop-up e tente novamente.',
+        );
+      }
+    } finally {
+      if (mounted) setState(() => loading = false);
+    }
   }
 
   @override
@@ -657,20 +683,52 @@ class _AuthPageState extends State<AuthPage> {
                           const SizedBox(height: 40),
                         ],
                         Text(
-                          register
+                          pendingVerification
+                              ? 'Confirme seu e-mail'
+                              : register
                               ? 'Vamos começar?'
                               : 'Bom ter você por aqui.',
                           style: Theme.of(context).textTheme.headlineLarge,
                         ),
                         const SizedBox(height: 10),
                         Text(
-                          register
-                              ? 'Crie sua conta e escolha como quer usar o LevaAí.'
+                          pendingVerification
+                              ? widget.demoVerificationCode != null
+                                  ? 'Modo de demonstração: use o código ${widget.demoVerificationCode}.'
+                                  : 'Enviamos um código para ${email.text.trim()}.'
+                              : register
+                              ? 'Crie sua conta e escolha como quer usar o RotaCerta.'
                               : 'Entre para continuar. Sua busca está salva.',
                           style: const TextStyle(color: muted),
                         ),
                         const SizedBox(height: 30),
-                        if (register) ...[
+                        if (pendingVerification) ...[
+                          TextFormField(
+                            controller: verificationCode,
+                            keyboardType:
+                                widget.demoVerificationCode != null
+                                    ? TextInputType.text
+                                    : TextInputType.number,
+                            inputFormatters: [
+                              LengthLimitingTextInputFormatter(6),
+                              if (widget.demoVerificationCode == null)
+                                FilteringTextInputFormatter.digitsOnly,
+                            ],
+                            decoration: const InputDecoration(
+                              labelText: 'Código de confirmação',
+                              prefixIcon: Icon(Icons.verified_user_outlined),
+                            ),
+                            validator:
+                                (v) => widget.demoVerificationCode != null
+                                    ? (v?.trim() == widget.demoVerificationCode
+                                          ? null
+                                          : 'Use o código de demonstração informado acima.')
+                                    : RegExp(r'^\d{6}$').hasMatch(v?.trim() ?? '')
+                                    ? null
+                                    : 'Informe os 6 dígitos recebidos por e-mail.',
+                          ),
+                          const SizedBox(height: 16),
+                        ] else if (register) ...[
                           SegmentedButton<String>(
                             segments: const [
                               ButtonSegment(
@@ -745,13 +803,23 @@ class _AuthPageState extends State<AuthPage> {
                               ),
                             ),
                           ),
-                          validator:
-                              (v) =>
-                                  (v?.length ?? 0) < (register ? 8 : 1)
-                                      ? 'Use ${register ? 8 : 1} ou mais caracteres.'
-                                      : null,
+                          validator: (value) {
+                            if (!register) return null;
+                            final candidate = value ?? '';
+                            if (candidate.length < 12) {
+                              return 'Use ao menos 12 caracteres.';
+                            }
+                            final hasRequiredCharacters =
+                                RegExp(r'[a-z]').hasMatch(candidate) &&
+                                RegExp(r'[A-Z]').hasMatch(candidate) &&
+                                RegExp(r'\d').hasMatch(candidate);
+                            return hasRequiredCharacters
+                                ? null
+                                : 'Inclua letra maiúscula, minúscula e número.';
+                          },
                         ),
                         if (error != null) Notice(error!, error: true),
+                        if (success != null) Notice(success!, success: true),
                         if (!register)
                           Align(
                             alignment: Alignment.centerRight,
@@ -767,71 +835,87 @@ class _AuthPageState extends State<AuthPage> {
                             ),
                           ),
                         const SizedBox(height: 24),
-                        FilledButton(
-                          onPressed: loading ? null : submit,
-                          child: Text(
-                            loading
-                                ? 'Aguarde…'
-                                : register
-                                ? 'Criar minha conta'
-                                : 'Entrar na minha conta',
-                          ),
-                        ),
-                        const SizedBox(height: 16),
-                        TextButton(
-                          onPressed:
-                              loading
-                                  ? null
-                                  : () => setState(() {
-                                    register = !register;
-                                    error = null;
-                                  }),
-                          child: Text(
-                            register
-                                ? 'Já tenho uma conta • Entrar'
-                                : 'Ainda não tem conta? Cadastre-se',
-                          ),
-                        ),
-                        if (widget.demo) ...[
-                          const SizedBox(height: 18),
-                          const Divider(),
-                          const SizedBox(height: 14),
-                          const Text(
-                            'EXPLORE O MVP',
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                              fontSize: 10,
-                              letterSpacing: 1.8,
-                              color: muted,
+                        if (!pendingVerification &&
+                            widget.googleClientId != null) ...[
+                          if (googleRole == null)
+                            _GoogleRoleSelection(
+                              enabled: !loading,
+                              onSelected:
+                                  (selectedRole) => setState(
+                                    () => googleRole = selectedRole,
+                                  ),
+                            )
+                          else ...[
+                            GoogleOfficialButton(
+                              clientId: widget.googleClientId!,
+                              onCredential:
+                                  (credential) => signInWithGoogle(
+                                    credential,
+                                    googleRole!,
+                                  ),
+                              enabled: !loading,
                             ),
-                          ),
-                          const SizedBox(height: 14),
-                          Row(
+                            TextButton(
+                              onPressed:
+                                  loading
+                                      ? null
+                                      : () => setState(() => googleRole = null),
+                              child: const Text('Alterar tipo de conta'),
+                            ),
+                          ],
+                          const SizedBox(height: 12),
+                          const Row(
                             children: [
-                              Expanded(
-                                child: OutlinedButton(
-                                  onPressed:
-                                      loading ? null : () => demo('cliente'),
-                                  child: const Text('Testar cliente'),
-                                ),
+                              Expanded(child: Divider()),
+                              Padding(
+                                padding: EdgeInsets.symmetric(horizontal: 12),
+                                child: Text('ou'),
                               ),
-                              const SizedBox(width: 12),
-                              Expanded(
-                                child: OutlinedButton(
-                                  onPressed:
-                                      loading ? null : () => demo('prestador'),
-                                  child: const Text('Testar prestador'),
-                                ),
-                              ),
+                              Expanded(child: Divider()),
                             ],
                           ),
                           const SizedBox(height: 12),
-                          const Text(
-                            'Contas de exemplo • Nenhum pagamento real',
-                            textAlign: TextAlign.center,
-                            style: TextStyle(fontSize: 11, color: muted),
-                          ),
                         ],
+                        // O botão oficial do Google é limitado a 400 px pela
+                        // própria identidade visual do provedor. Mantemos a
+                        // mesma medida no botão principal para alinhamento.
+                        Align(
+                          alignment: Alignment.center,
+                          child: SizedBox(
+                            width: 400,
+                            // Igual ao botão oficial do Google (tamanho large).
+                            height: 40,
+                            child: FilledButton(
+                              onPressed: loading ? null : submit,
+                              child: Text(
+                                loading
+                                    ? 'Aguarde…'
+                                    : pendingVerification
+                                    ? 'Confirmar e-mail'
+                                    : register
+                                    ? 'Criar minha conta'
+                                    : 'Entrar na minha conta',
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 16),
+                        if (!pendingVerification)
+                          TextButton(
+                            onPressed:
+                                loading
+                                    ? null
+                                    : () => setState(() {
+                                      register = !register;
+                                      error = null;
+                                      success = null;
+                                    }),
+                            child: Text(
+                              register
+                                  ? 'Já tenho uma conta • Entrar'
+                                  : 'Ainda não tem conta? Cadastre-se',
+                            ),
+                          ),
                       ],
                     ),
                   ),
@@ -843,6 +927,54 @@ class _AuthPageState extends State<AuthPage> {
       ),
     );
   }
+}
+
+/// Escolhe o perfil antes do primeiro login pelo Google.
+/// O papel escolhido é enviado apenas na criação da conta; contas existentes
+/// conservam o seu papel original para evitar alterações acidentais.
+class _GoogleRoleSelection extends StatelessWidget {
+  const _GoogleRoleSelection({
+    required this.enabled,
+    required this.onSelected,
+  });
+
+  final bool enabled;
+  final ValueChanged<String> onSelected;
+
+  @override
+  Widget build(BuildContext context) => Align(
+    alignment: Alignment.center,
+    child: SizedBox(
+      width: 400,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Text(
+            'Entre com Google como:',
+            textAlign: TextAlign.center,
+            style: TextStyle(fontWeight: FontWeight.w700),
+          ),
+          const SizedBox(height: 4),
+          const Text(
+            'Escolha seu perfil para continuar com sua conta Google.',
+            textAlign: TextAlign.center,
+          ),
+          const SizedBox(height: 8),
+          OutlinedButton.icon(
+            onPressed: enabled ? () => onSelected('cliente') : null,
+            icon: const Icon(Icons.local_shipping_outlined),
+            label: const Text('Quero contratar um frete'),
+          ),
+          const SizedBox(height: 8),
+          OutlinedButton.icon(
+            onPressed: enabled ? () => onSelected('prestador') : null,
+            icon: const Icon(Icons.handyman_outlined),
+            label: const Text('Quero oferecer fretes'),
+          ),
+        ],
+      ),
+    ),
+  );
 }
 
 /// Desenha a ilustração estática de caminhão do painel de autenticação.

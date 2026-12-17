@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'api.dart';
 
 const blue = Color(0xFF2156E8);
@@ -32,6 +34,16 @@ String money(num cents) =>
 /// Formata números de peso, volume e distância no padrão brasileiro.
 String decimal(num n) =>
     n.toStringAsFixed(n % 1 == 0 ? 0 : 1).replaceAll('.', ',');
+
+/// Converte minutos em uma duração curta e natural para a interface.
+String durationLabel(num minutes) {
+  final total = minutes.round();
+  final hours = total ~/ 60;
+  final remainingMinutes = total % 60;
+  if (hours == 0) return '$total min';
+  if (remainingMinutes == 0) return '$hours h';
+  return '$hours h $remainingMinutes min';
+}
 
 /// Transforma uma data ISO no formato curto usado pela interface.
 String dateLabel(String date) => date.split('-').reversed.join('/');
@@ -140,7 +152,7 @@ class Panel extends StatelessWidget {
   );
 }
 
-/// Assinatura visual do LevaAí, reutilizada em cabeçalhos e telas de acesso.
+/// Assinatura visual do RotaCerta, reutilizada em cabeçalhos e telas de acesso.
 class Brand extends StatelessWidget {
   final bool light;
 
@@ -164,13 +176,18 @@ class Brand extends StatelessWidget {
         ),
       ),
       const SizedBox(width: 10),
-      Text(
-        'LevaAí',
-        style: TextStyle(
-          fontSize: 26,
-          fontWeight: FontWeight.w800,
-          letterSpacing: -1,
-          color: light ? Colors.white : ink,
+      Flexible(
+        child: Text(
+          'RotaCerta',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            fontFamily: 'Outfit',
+            fontSize: 26,
+            fontWeight: FontWeight.w800,
+            letterSpacing: -0.5,
+            color: light ? Colors.white : ink,
+          ),
         ),
       ),
     ],
@@ -217,39 +234,62 @@ class StatusBadge extends StatelessWidget {
 class Notice extends StatelessWidget {
   final String message;
   final bool error;
+  final bool success;
 
   /// Exibe uma mensagem com estilo de orientação ou erro.
-  const Notice(this.message, {super.key, this.error = false});
+  const Notice(
+    this.message, {
+    super.key,
+    this.error = false,
+    this.success = false,
+  });
   @override
   /// Renderiza a caixa de aviso compartilhada entre as telas.
-  Widget build(BuildContext context) => Container(
-    margin: const EdgeInsets.symmetric(vertical: 10),
-    padding: const EdgeInsets.all(14),
-    decoration: BoxDecoration(
-      color: error ? const Color(0xFFFFEFF0) : const Color(0xFFEDF3FF),
-      borderRadius: BorderRadius.circular(12),
-    ),
-    child: Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Icon(
-          error ? Icons.error_outline : Icons.info_outline,
-          size: 19,
-          color: error ? Colors.red.shade700 : blue,
-        ),
-        const SizedBox(width: 10),
-        Expanded(
-          child: Text(
-            message,
-            style: TextStyle(
-              fontSize: 13,
-              color: error ? Colors.red.shade800 : ink,
+  Widget build(BuildContext context) {
+    final color =
+        error
+            ? Colors.red.shade700
+            : success
+            ? Colors.green.shade700
+            : blue;
+    return Container(
+      margin: const EdgeInsets.symmetric(vertical: 10),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color:
+            error
+                ? const Color(0xFFFFEFF0)
+                : success
+                ? const Color(0xFFEAF7EE)
+                : const Color(0xFFEDF3FF),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(
+            error
+                ? Icons.error_outline
+                : success
+                ? Icons.check_circle_outline
+                : Icons.info_outline,
+            size: 19,
+            color: color,
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              message,
+              style: TextStyle(
+                fontSize: 13,
+                color: error ? Colors.red.shade800 : color,
+              ),
             ),
           ),
-        ),
-      ],
-    ),
-  );
+        ],
+      ),
+    );
+  }
 }
 
 /// Campo de endereço com busca remota e retorno do ponto geocodificado escolhido.
@@ -258,6 +298,10 @@ class AddressField extends StatefulWidget {
   final String label;
   final Json? value;
   final ValueChanged<Json?> onChanged;
+  final String? cityLabel;
+  final String hintText;
+  final int minimumQueryLength;
+  final bool enabled;
 
   /// Recebe a seleção atual e comunica à tela pai quando o endereço muda.
   const AddressField({
@@ -266,6 +310,10 @@ class AddressField extends StatefulWidget {
     required this.label,
     required this.value,
     required this.onChanged,
+    this.cityLabel,
+    this.hintText = 'Rua, número, cidade e estado',
+    this.minimumQueryLength = 4,
+    this.enabled = true,
   });
   @override
   State<AddressField> createState() => _AddressFieldState();
@@ -277,6 +325,7 @@ class _AddressFieldState extends State<AddressField> {
   List<dynamic> results = [];
   bool loading = false;
   String? error;
+  Timer? debounce;
   @override
   /// Inicializa o texto exibido a partir do ponto já selecionado.
   void initState() {
@@ -288,6 +337,11 @@ class _AddressFieldState extends State<AddressField> {
   /// Sincroniza o texto quando a tela pai troca o endereço selecionado.
   void didUpdateWidget(covariant AddressField oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (widget.cityLabel != oldWidget.cityLabel) {
+      controller.clear();
+      results = [];
+      error = null;
+    }
     if (widget.value != null && widget.value != oldWidget.value) {
       controller.text = widget.value!['label'];
       results = [];
@@ -297,15 +351,22 @@ class _AddressFieldState extends State<AddressField> {
   @override
   /// Libera o controlador usado exclusivamente pelo campo de endereço.
   void dispose() {
+    debounce?.cancel();
     controller.dispose();
     super.dispose();
   }
 
   /// Consulta a busca de endereços e apresenta as opções geocodificadas.
   Future<void> search() async {
-    if (loading) return;
-    if (controller.text.trim().length < 4) {
-      setState(() => error = 'Digite rua, número e cidade.');
+    if (loading || !widget.enabled) return;
+    if (controller.text.trim().length < widget.minimumQueryLength) {
+      setState(
+        () =>
+            error =
+                widget.cityLabel == null
+                    ? 'Digite pelo menos ${widget.minimumQueryLength} caracteres.'
+                    : 'Digite rua e número para buscar nesta cidade.',
+      );
       return;
     }
     setState(() {
@@ -314,16 +375,23 @@ class _AddressFieldState extends State<AddressField> {
       results = [];
     });
     try {
+      final query = [
+        controller.text.trim(),
+        if (widget.cityLabel != null) widget.cityLabel!,
+      ].join(', ');
       final found =
           await widget.api.call(
-                '/maps/search?q=${Uri.encodeQueryComponent(controller.text)}',
+                '/maps/search?q=${Uri.encodeQueryComponent(query)}',
               )
               as List;
       if (mounted) {
         setState(() {
           results = found;
           if (found.isEmpty) {
-            error = 'Endereço não encontrado. Inclua a cidade e o estado.';
+            error =
+                widget.cityLabel == null
+                    ? 'Cidade não encontrada. Inclua o estado na busca.'
+                    : 'Endereço não encontrado nesta cidade.';
           }
         });
       }
@@ -341,14 +409,20 @@ class _AddressFieldState extends State<AddressField> {
     children: [
       TextField(
         controller: controller,
+        enabled: widget.enabled,
         onChanged: (_) {
           widget.onChanged(null);
           setState(() => results = []);
+          debounce?.cancel();
+          if (controller.text.trim().length >= widget.minimumQueryLength) {
+            debounce = Timer(const Duration(milliseconds: 450), search);
+          }
         },
         onSubmitted: (_) => search(),
         decoration: InputDecoration(
           labelText: widget.label,
-          hintText: 'Rua, número, cidade e estado',
+          hintText:
+              widget.enabled ? widget.hintText : 'Selecione a cidade primeiro',
           prefixIcon: Icon(
             widget.value == null
                 ? Icons.location_on_outlined
@@ -404,6 +478,377 @@ class _AddressFieldState extends State<AddressField> {
                       ),
                     )
                     .toList(),
+          ),
+        ),
+    ],
+  );
+}
+
+/// Seletor compacto que abre uma busca de cidade sem sobrecarregar o formulário.
+class CityPicker extends StatefulWidget {
+  final Api api;
+  final String label;
+  final Json? value;
+  final ValueChanged<Json?> onChanged;
+
+  /// Recebe o ponto da cidade escolhido para restringir a busca do endereço.
+  const CityPicker({
+    super.key,
+    required this.api,
+    required this.label,
+    required this.value,
+    required this.onChanged,
+  });
+
+  @override
+  State<CityPicker> createState() => _CityPickerState();
+}
+
+/// Abre o modal de cidades e comunica a seleção à tela que monta a rota.
+class _CityPickerState extends State<CityPicker> {
+  /// Exibe a pesquisa em uma folha modal para preservar a leitura do formulário.
+  Future<void> pickCity() async {
+    final city = await showModalBottomSheet<Json>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (_) => _CitySearchSheet(api: widget.api, label: widget.label),
+    );
+    if (city != null) widget.onChanged(city);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final selected = widget.value?['label'] as String?;
+    return OutlinedButton.icon(
+      onPressed: pickCity,
+      icon: Icon(
+        selected == null ? Icons.location_city_outlined : Icons.check_circle,
+        color: selected == null ? blue : Colors.teal,
+      ),
+      label: Align(
+        alignment: Alignment.centerLeft,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(widget.label, style: const TextStyle(fontSize: 12)),
+            Text(
+              selected ?? 'Selecionar cidade',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontWeight:
+                    selected == null ? FontWeight.w500 : FontWeight.w700,
+                color: selected == null ? ink : Colors.teal.shade800,
+              ),
+            ),
+          ],
+        ),
+      ),
+      style: OutlinedButton.styleFrom(
+        alignment: Alignment.centerLeft,
+        minimumSize: const Size.fromHeight(58),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        side: BorderSide(
+          color: selected == null ? const Color(0xFFD2DCEA) : Colors.teal,
+        ),
+      ),
+    );
+  }
+}
+
+/// Busca cidades brasileiras em um painel focado antes da busca de endereços.
+class _CitySearchSheet extends StatefulWidget {
+  final Api api;
+  final String label;
+
+  const _CitySearchSheet({required this.api, required this.label});
+
+  @override
+  State<_CitySearchSheet> createState() => _CitySearchSheetState();
+}
+
+/// Controla a consulta com atraso curto para respeitar o serviço de mapas.
+class _CitySearchSheetState extends State<_CitySearchSheet> {
+  final controller = TextEditingController();
+  final focus = FocusNode();
+  Timer? debounce;
+  List<dynamic> results = [];
+  bool loading = false;
+  String? error;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => focus.requestFocus());
+  }
+
+  @override
+  void dispose() {
+    debounce?.cancel();
+    controller.dispose();
+    focus.dispose();
+    super.dispose();
+  }
+
+  /// Pesquisa municípios no Brasil e mostra opções geocodificadas ao usuário.
+  Future<void> search() async {
+    if (loading || controller.text.trim().length < 3) return;
+    setState(() {
+      loading = true;
+      error = null;
+      results = [];
+    });
+    try {
+      final cityQuery = '${controller.text.trim()}, Brasil';
+      final found =
+          await widget.api.call(
+                '/maps/search?q=${Uri.encodeQueryComponent(cityQuery)}&city=true',
+              )
+              as List;
+      if (mounted) {
+        setState(() {
+          results = found;
+          if (found.isEmpty) error = 'Não encontramos esta cidade.';
+        });
+      }
+    } catch (e) {
+      if (mounted) setState(() => error = e.toString());
+    } finally {
+      if (mounted) setState(() => loading = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => SafeArea(
+    child: Padding(
+      padding: EdgeInsets.fromLTRB(
+        20,
+        4,
+        20,
+        MediaQuery.viewInsetsOf(context).bottom + 20,
+      ),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxHeight: 540),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(widget.label, style: Theme.of(context).textTheme.titleLarge),
+            const SizedBox(height: 6),
+            const Text('Digite a cidade e, se necessário, o estado.'),
+            const SizedBox(height: 18),
+            TextField(
+              controller: controller,
+              focusNode: focus,
+              onChanged: (_) {
+                debounce?.cancel();
+                if (controller.text.trim().length >= 3) {
+                  debounce = Timer(const Duration(milliseconds: 450), search);
+                }
+              },
+              onSubmitted: (_) => search(),
+              decoration: InputDecoration(
+                labelText: 'Cidade',
+                hintText: 'Ex.: São Paulo, SP',
+                prefixIcon: const Icon(Icons.location_city_outlined),
+                suffixIcon:
+                    loading
+                        ? const Padding(
+                          padding: EdgeInsets.all(15),
+                          child: SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          ),
+                        )
+                        : IconButton(
+                          tooltip: 'Buscar cidade',
+                          onPressed: search,
+                          icon: const Icon(Icons.search),
+                        ),
+              ),
+            ),
+            if (error != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Text(
+                  error!,
+                  style: TextStyle(color: Colors.red.shade700, fontSize: 12),
+                ),
+              ),
+            const SizedBox(height: 10),
+            Flexible(
+              child: ListView.separated(
+                shrinkWrap: true,
+                itemCount: results.length,
+                separatorBuilder: (_, _) => const Divider(height: 1),
+                itemBuilder: (_, index) {
+                  final city = Map<String, dynamic>.from(results[index]);
+                  return ListTile(
+                    leading: const Icon(Icons.location_city_outlined),
+                    title: Text(city['label'], maxLines: 2),
+                    onTap: () => Navigator.pop(context, city),
+                  );
+                },
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
+/// Campo de CEP que confirma o endereço encontrado antes de usá-lo na rota.
+class PostalCodeField extends StatefulWidget {
+  final Api api;
+  final String label;
+  final Json? value;
+  final ValueChanged<Json?> onChanged;
+
+  const PostalCodeField({
+    super.key,
+    required this.api,
+    required this.label,
+    required this.value,
+    required this.onChanged,
+  });
+
+  @override
+  State<PostalCodeField> createState() => _PostalCodeFieldState();
+}
+
+/// Busca o endereço do CEP assim que os oito dígitos forem informados.
+class _PostalCodeFieldState extends State<PostalCodeField> {
+  late final TextEditingController controller;
+  bool loading = false;
+  String? error;
+
+  @override
+  void initState() {
+    super.initState();
+    controller = TextEditingController(text: _format(widget.value?['cep']));
+  }
+
+  @override
+  void didUpdateWidget(covariant PostalCodeField oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.value != null && widget.value != oldWidget.value) {
+      controller.text = _format(widget.value!['cep']);
+    }
+  }
+
+  @override
+  void dispose() {
+    controller.dispose();
+    super.dispose();
+  }
+
+  /// Mantém o CEP no formato brasileiro sem alterar o valor enviado à API.
+  String _format(dynamic value) {
+    final digits = (value ?? '').toString().replaceAll(RegExp(r'\D'), '');
+    if (digits.length <= 5) return digits;
+    return '${digits.substring(0, 5)}-${digits.substring(5)}';
+  }
+
+  /// Resolve CEP, exibe o endereço encontrado e devolve seu ponto geocodificado.
+  Future<void> lookup() async {
+    final cep = controller.text.replaceAll(RegExp(r'\D'), '');
+    if (loading || cep.length != 8) return;
+    setState(() {
+      loading = true;
+      error = null;
+    });
+    try {
+      final found = await widget.api.call('/maps/cep?cep=$cep') as Json;
+      if (mounted) widget.onChanged(found);
+    } catch (e) {
+      if (mounted) setState(() => error = e.toString());
+    } finally {
+      if (mounted) setState(() => loading = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      TextField(
+        controller: controller,
+        keyboardType: TextInputType.number,
+        inputFormatters: [
+          FilteringTextInputFormatter.digitsOnly,
+          LengthLimitingTextInputFormatter(8),
+        ],
+        onChanged: (value) {
+          widget.onChanged(null);
+          setState(() => error = null);
+          if (value.length == 8) lookup();
+        },
+        decoration: InputDecoration(
+          labelText: widget.label,
+          hintText: '00000-000',
+          prefixIcon: Icon(
+            widget.value == null
+                ? Icons.markunread_mailbox_outlined
+                : Icons.check_circle_outline,
+            color: widget.value == null ? muted : Colors.teal,
+          ),
+          suffixIcon:
+              loading
+                  ? const Padding(
+                    padding: EdgeInsets.all(15),
+                    child: SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    ),
+                  )
+                  : IconButton(
+                    tooltip: 'Buscar CEP',
+                    onPressed: lookup,
+                    icon: const Icon(Icons.search),
+                  ),
+        ),
+      ),
+      if (error != null)
+        Padding(
+          padding: const EdgeInsets.only(top: 6),
+          child: Text(
+            error!,
+            style: TextStyle(color: Colors.red.shade700, fontSize: 12),
+          ),
+        ),
+      if (widget.value != null)
+        Container(
+          width: double.infinity,
+          margin: const EdgeInsets.only(top: 8),
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: const Color(0xFFF0FAF6),
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Row(
+            children: [
+              const Icon(Icons.verified_outlined, color: Colors.teal),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  'Endereço confirmado: ${widget.value!['label']}',
+                  style: const TextStyle(fontSize: 12),
+                ),
+              ),
+            ],
+          ),
+        ),
+      if (widget.value?['precision'] == 'city')
+        const Padding(
+          padding: EdgeInsets.only(top: 7),
+          child: Text(
+            'A rua não foi localizada no mapa. O cálculo usa o centro da cidade e pode variar.',
+            style: TextStyle(fontSize: 12, color: Color(0xFF9A5B00)),
           ),
         ),
     ],

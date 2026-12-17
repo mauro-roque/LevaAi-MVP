@@ -1,4 +1,9 @@
-# 🚚 LevaAí
+# 🚚 RotaCerta
+
+> **Branch `platform`:** versão RotaCerta em desenvolvimento. [Abrir a aplicação](https://leva-ai-platform.mauroroqueestudos.workers.dev/). O MVP original permanece na branch `main`.
+
+A confirmação de e-mail e os pagamentos reais exigem configuração e validação antes do uso público.
+
 
 > **RotaCerta** é o novo nome da versão em desenvolvimento, disponível na [branch platform](https://github.com/mauro-roque/RotaCerta/tree/platform). Esta branch `main` preserva o MVP original LevaAí.
 
@@ -15,7 +20,7 @@ Consulte o **[guia atualizado do MVP](docs/ENTREGA-MVP.md)** para executar, conf
 
 > Plataforma digital para intermediação e pareamento logístico inteligente entre prestadores de serviço de frete e clientes finais.
 
-O **LevaAí** é uma aplicação desenvolvida como Trabalho de Conclusão de Curso (TCC) voltada para a modernização do setor de carretos e mudanças. O sistema funciona como um catálogo interativo e inteligente, conectando usuários que precisam transportar itens a fretadores autônomos com veículos adequados à demanda específica (capacidade de carga, cubagem e porte).
+O **RotaCerta** é uma aplicação desenvolvida como Trabalho de Conclusão de Curso (TCC) voltada para a modernização do setor de carretos e mudanças. O sistema funciona como um catálogo interativo e inteligente, conectando usuários que precisam transportar itens a fretadores autônomos com veículos adequados à demanda específica (capacidade de carga, cubagem e porte).
 
 ---
 

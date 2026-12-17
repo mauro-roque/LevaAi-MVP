@@ -20,6 +20,57 @@ export function createMaps(config) {
   const cache = new Map();
   let lastCall = 0,
     queue = Promise.resolve();
+  const states = {
+    acre: "AC",
+    alagoas: "AL",
+    amapá: "AP",
+    amazonas: "AM",
+    bahia: "BA",
+    ceará: "CE",
+    "distrito federal": "DF",
+    "espírito santo": "ES",
+    goiás: "GO",
+    maranhão: "MA",
+    "mato grosso": "MT",
+    "mato grosso do sul": "MS",
+    "minas gerais": "MG",
+    pará: "PA",
+    paraíba: "PB",
+    paraná: "PR",
+    pernambuco: "PE",
+    piauí: "PI",
+    "rio de janeiro": "RJ",
+    "rio grande do norte": "RN",
+    "rio grande do sul": "RS",
+    rondônia: "RO",
+    roraima: "RR",
+    "santa catarina": "SC",
+    "são paulo": "SP",
+    sergipe: "SE",
+    tocantins: "TO",
+  };
+
+  /** Normaliza uma cidade do Nominatim para o formato curto Município - UF. */
+  function cityPlace(place) {
+    const address = place.address ?? {};
+    const city =
+      address.city ??
+      address.town ??
+      address.village ??
+      address.municipality ??
+      place.name ??
+      String(place.display_name ?? "").split(",")[0];
+    const stateCode = Object.entries(address)
+      .find(([key]) => key.toLowerCase().startsWith("iso3166-2"))?.[1]
+      ?.split("-")
+      .at(-1);
+    const uf = stateCode ?? states[String(address.state ?? "").toLowerCase()];
+    return {
+      label: uf ? `${city} - ${uf}` : city,
+      lat: Number(place.lat),
+      lon: Number(place.lon),
+    };
+  }
   /** Faz uma chamada ao provedor de mapas com prazo e mensagem segura. */
   async function get(url) {
     try {
@@ -41,8 +92,8 @@ export function createMaps(config) {
   }
   return {
     /** Pesquisa endereços, respeitando limite do Nominatim e cache local. */
-    async search(query) {
-      const key = query.toLowerCase();
+    async search(query, { citiesOnly = false } = {}) {
+      const key = `${citiesOnly ? "city:" : ""}${query.toLowerCase()}`;
       if (cache.has(key)) return cache.get(key);
       const operation = queue.then(async () => {
         if (cache.has(key)) return cache.get(key);
@@ -56,18 +107,74 @@ export function createMaps(config) {
           format: "jsonv2",
           limit: "5",
           countrycodes: "br",
+          addressdetails: "1",
+          ...(citiesOnly ? { featureType: "city" } : {}),
         });
-        const data = (await get(url)).map((place) => ({
-          label: place.display_name,
-          lat: Number(place.lat),
-          lon: Number(place.lon),
-        }));
+        const source = await get(url);
+        const data = citiesOnly
+          ? [
+              ...new Map(
+                source.map((place) => {
+                  const city = cityPlace(place);
+                  return [city.label.toLowerCase(), city];
+                }),
+              ).values(),
+            ]
+          : source.map((place) => ({
+              label: place.display_name,
+              lat: Number(place.lat),
+              lon: Number(place.lon),
+            }));
         if (cache.size > 500) cache.delete(cache.keys().next().value);
         cache.set(key, data);
         return data;
       });
       queue = operation.catch(() => {});
       return operation;
+    },
+    /** Resolve um CEP brasileiro e geocodifica o endereço para o cálculo da rota. */
+    async postalCode(value) {
+      const cep = String(value ?? "").replace(/\D/g, "");
+      ensure(/^\d{8}$/.test(cep), "Informe um CEP com 8 dígitos.");
+      const postal = await get(`https://viacep.com.br/ws/${cep}/json/`);
+      ensure(!postal.erro, "CEP não encontrado.", 404);
+      ensure(postal.localidade && postal.uf, "CEP sem cidade ou estado.", 422);
+      const address = [
+        postal.logradouro,
+        postal.bairro,
+        postal.localidade,
+        postal.uf,
+        "Brasil",
+      ]
+        .filter(Boolean)
+        .join(", ");
+      let places = await this.search(address);
+      let cityFallback = false;
+      // Alguns CEPs válidos não têm a rua indexada no geocodificador. Nesse
+      // caso, calcula-se usando o centro do município informado pelo ViaCEP,
+      // preservando o endereço real na confirmação exibida à pessoa usuária.
+      if (!places.length) {
+        cityFallback = true;
+        places = await this.search(`${postal.localidade}, ${postal.uf}, Brasil`);
+      }
+      ensure(
+        places.length,
+        "Não foi possível localizar este CEP no mapa.",
+        422,
+      );
+      return {
+        ...places[0],
+        label: [
+          postal.logradouro || "CEP sem logradouro",
+          postal.bairro,
+          `${postal.localidade} - ${postal.uf}`,
+          `CEP ${cep.substring(0, 5)}-${cep.substring(5)}`,
+        ]
+          .filter(Boolean)
+          .join(", "),
+        cep,
+        precision: cityFallback ? "city" : "street",
+      };
     },
     /** Calcula uma rota de carro ou devolve a rota controlada do modo demo. */
     async route(origin, destination, demo) {
