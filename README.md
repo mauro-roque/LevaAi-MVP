@@ -1,6 +1,6 @@
 # 🚚 LevaAí
 
-> **RotaCerta** é o novo nome da versão em desenvolvimento, disponível na [branch platform](../../tree/platform). Esta branch `main` preserva o MVP original LevaAí.
+> **RotaCerta** é o novo nome da versão em desenvolvimento, disponível na [branch platform](https://github.com/mauro-roque/RotaCerta/tree/platform). Esta branch `main` preserva o MVP original LevaAí.
 
 
 ## MVP funcional
