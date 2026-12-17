@@ -1,5 +1,8 @@
 # 🚚 LevaAí
 
+> **RotaCerta** é o novo nome da versão em desenvolvimento, disponível na [branch platform](../../tree/platform). Esta branch `main` preserva o MVP original LevaAí.
+
+
 ## MVP funcional
 
 O MVP foi implementado neste repositório com **Flutter Web + Cloudflare Worker + PostgreSQL no Supabase**. Inclui cadastro/login, veículos, cotação, contratação, aceite/recusa, Pix demonstrativo, status, histórico e avaliações.
@@ -50,5 +53,5 @@ lib/
 │   ├── entities/          # Modelos de domínio puros
 │   ├── repositories/      # Contratos e interfaces abstratas
 │   └── usecases/          # Casos de uso do sistema
-└──
-# LevaAi-MVP
+└── presentation/          # Telas e componentes da interface
+```
