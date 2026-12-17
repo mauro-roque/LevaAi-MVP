@@ -182,9 +182,10 @@ class Brand extends StatelessWidget {
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
           style: TextStyle(
+            fontFamily: 'Outfit',
             fontSize: 26,
             fontWeight: FontWeight.w800,
-            letterSpacing: -1,
+            letterSpacing: -0.5,
             color: light ? Colors.white : ink,
           ),
         ),
@@ -236,24 +237,31 @@ class Notice extends StatelessWidget {
   final bool success;
 
   /// Exibe uma mensagem com estilo de orientação ou erro.
-  const Notice(this.message, {super.key, this.error = false, this.success = false});
+  const Notice(
+    this.message, {
+    super.key,
+    this.error = false,
+    this.success = false,
+  });
   @override
   /// Renderiza a caixa de aviso compartilhada entre as telas.
   Widget build(BuildContext context) {
-    final color = error
-        ? Colors.red.shade700
-        : success
-        ? Colors.green.shade700
-        : blue;
+    final color =
+        error
+            ? Colors.red.shade700
+            : success
+            ? Colors.green.shade700
+            : blue;
     return Container(
       margin: const EdgeInsets.symmetric(vertical: 10),
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: error
-            ? const Color(0xFFFFEFF0)
-            : success
-            ? const Color(0xFFEAF7EE)
-            : const Color(0xFFEDF3FF),
+        color:
+            error
+                ? const Color(0xFFFFEFF0)
+                : success
+                ? const Color(0xFFEAF7EE)
+                : const Color(0xFFEDF3FF),
         borderRadius: BorderRadius.circular(12),
       ),
       child: Row(
@@ -272,7 +280,10 @@ class Notice extends StatelessWidget {
           Expanded(
             child: Text(
               message,
-              style: TextStyle(fontSize: 13, color: error ? Colors.red.shade800 : color),
+              style: TextStyle(
+                fontSize: 13,
+                color: error ? Colors.red.shade800 : color,
+              ),
             ),
           ),
         ],
