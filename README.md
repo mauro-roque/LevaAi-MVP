@@ -1,5 +1,10 @@
 # 🚚 RotaCerta
 
+> **Branch `platform`:** versão RotaCerta em desenvolvimento. [Abrir a aplicação](https://leva-ai-platform.mauroroqueestudos.workers.dev/). O MVP original permanece na branch `main`.
+
+A confirmação de e-mail e os pagamentos reais exigem configuração e validação antes do uso público.
+
+
 ## MVP funcional
 
 O MVP foi implementado neste repositório com **Flutter Web + Cloudflare Worker + PostgreSQL no Supabase**. Inclui cadastro/login, veículos, cotação, contratação, aceite/recusa, Pix demonstrativo, status, histórico e avaliações.
@@ -50,5 +55,5 @@ lib/
 │   ├── entities/          # Modelos de domínio puros
 │   ├── repositories/      # Contratos e interfaces abstratas
 │   └── usecases/          # Casos de uso do sistema
-└──
-# LevaAi-MVP
+└── presentation/          # Telas e componentes da interface
+```
